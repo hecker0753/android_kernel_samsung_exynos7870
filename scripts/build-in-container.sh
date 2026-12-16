@@ -195,7 +195,6 @@ if 'ksu_handle_input_handle_event' not in s:
 PY
 
 printf '\nCONFIG_KSU=y\n' > /tmp/ksu_config_check
-grep -R "ksu_handle_execveat\|ksu_handle_faccessat\|ksu_handle_vfs_read\|ksu_handle_stat\|ksu_handle_input_handle_event" fs drivers/input | head -20
 
 make O=out "${DEFCONFIG}"
 make O=out -j"$(nproc)" Image
