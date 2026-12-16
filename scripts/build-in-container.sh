@@ -173,6 +173,73 @@ if 'KSU_UMOUNT' not in s:
     p.write_text(s)
 PY
 
+# Link-time compatibility for helpers that do not exist on Linux 3.18.
+python3 - <<'PY'
+from pathlib import Path
+
+p = Path('drivers/kernelsu/core_hook.c')
+s = p.read_text()
+
+anchor = 'static void setup_groups(struct root_profile *profile, struct cred *cred)\n'
+if anchor not in s:
+    raise SystemExit('core_hook.c: setup_groups anchor not found')
+
+if 'ksu_groups_sort' not in s:
+    helper = '''#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0)
+static void ksu_groups_sort(struct group_info *group_info)
+{
+\tint i, j;
+
+\tfor (i = 1; i < group_info->ngroups; i++) {
+\t\tkgid_t tmp = GROUP_AT(group_info, i);
+\t\tj = i;
+\t\twhile (j > 0 && gid_gt(GROUP_AT(group_info, j - 1), tmp)) {
+\t\t\tGROUP_AT(group_info, j) = GROUP_AT(group_info, j - 1);
+\t\t\tj--;
+\t\t}
+\t\tGROUP_AT(group_info, j) = tmp;
+\t}
+}
+#endif
+
+'''
+    s = s.replace(anchor, helper + anchor, 1)
+
+if '\tgroups_sort(group_info);' in s:
+    s = s.replace(
+        '\tgroups_sort(group_info);',
+        '#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0)\n'
+        '\tksu_groups_sort(group_info);\n'
+        '#else\n'
+        '\tgroups_sort(group_info);\n'
+        '#endif',
+        1,
+    )
+
+if '\text4_unregister_sysfs(sb);' in s:
+    s = s.replace(
+        '\text4_unregister_sysfs(sb);',
+        '#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0)\n'
+        '\text4_unregister_sysfs(sb);\n'
+        '#endif',
+        1,
+    )
+p.write_text(s)
+
+p = Path('drivers/kernelsu/ksud.c')
+s = p.read_text()
+old = '\tif (!d_is_reg(file->f_path.dentry)) {'
+if old in s:
+    new = ('#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0)\n'
+           '\tif (!d_is_reg(file->f_path.dentry)) {\n'
+           '#else\n'
+           '\tif (!file->f_path.dentry->d_inode ||\n'
+           '\t    !S_ISREG(file->f_path.dentry->d_inode->i_mode)) {\n'
+           '#endif')
+    s = s.replace(old, new, 1)
+    p.write_text(s)
+PY
+
 # 1) execveat hook. Linux 3.18 has do_execve_common(), not do_execveat_common().
 python3 - <<'PY'
 from pathlib import Path
