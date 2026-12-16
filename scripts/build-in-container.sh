@@ -57,6 +57,37 @@ grep -q '^# CONFIG_KPROBES is not set' "${DEFCONFIG_PATH}" || \
 grep -q '^# CONFIG_KSU_LSM_SECURITY_HOOKS is not set' "${DEFCONFIG_PATH}" || \
   printf '\n# CONFIG_KSU_LSM_SECURITY_HOOKS is not set\n' >> "${DEFCONFIG_PATH}"
 
+# Keep system/vendor/data on f2fs: force F2FS built-in and disable EXT4.
+python3 - <<'PY'
+from pathlib import Path
+import re
+p = Path('arch/arm64/configs/exynos7870-j7y17lte_defconfig')
+s = p.read_text()
+
+f2fs_opts = [
+    'CONFIG_F2FS_FS=y',
+    'CONFIG_F2FS_STAT_FS=y',
+    'CONFIG_F2FS_FS_XATTR=y',
+    'CONFIG_F2FS_FS_POSIX_ACL=y',
+    'CONFIG_F2FS_FS_SECURITY=y',
+    'CONFIG_F2FS_FS_ENCRYPTION=y',
+]
+for line in f2fs_opts:
+    key = line.split('=', 1)[0]
+    if not re.search(r'^' + re.escape(key) + r'=', s, re.M):
+        s += '\n' + line + '\n'
+
+for key in (
+    'CONFIG_EXT4_FS',
+    'CONFIG_EXT4_USE_FOR_EXT23',
+    'CONFIG_EXT4_FS_POSIX_ACL',
+    'CONFIG_EXT4_FS_SECURITY',
+):
+    s = re.sub(r'^' + re.escape(key) + r'=.*$',
+               '# ' + key + ' is not set', s, flags=re.M)
+p.write_text(s)
+PY
+
 # Shared KernelSU hook declarations for kernel source files
 mkdir -p include/linux
 cp drivers/kernelsu/include/ksu_hook.h include/linux/ksu_hook.h
