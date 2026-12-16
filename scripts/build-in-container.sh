@@ -21,7 +21,7 @@ export CROSS_COMPILE="${TC_DIR}/${TC_NAME}/bin/aarch64-linux-gnu-"
 apt-get update
 apt-get install -y --no-install-recommends \
   build-essential bc bison flex libssl-dev libncurses5-dev libelf-dev \
-  curl xz-utils cpio git ca-certificates file python3
+  curl xz-utils cpio git ca-certificates file python3 ccache
 
 cd /work
 
