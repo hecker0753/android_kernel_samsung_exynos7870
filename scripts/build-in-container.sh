@@ -387,6 +387,18 @@ if 'ksu_handle_input_handle_event' not in s:
     p.write_text(s)
 PY
 
+# GPU overclock: raise Mali T830 max from 1146 MHz / 1300 MHz table to 1600 MHz.
+GPU_DVFS=drivers/gpu/arm/t83x/r28p0/platform/exynos/gpu_exynos7870.c
+test -f "$GPU_DVFS"
+sed -i \
+  -e 's/{1300, 900000,/{1600, 900000,/' \
+  -e 's/{GPU_MAX_CLOCK, 1146}/{GPU_MAX_CLOCK, 1600}/' \
+  -e 's/{GPU_MAX_CLOCK_LIMIT, 1146}/{GPU_MAX_CLOCK_LIMIT, 1600}/' \
+  "$GPU_DVFS"
+grep -q '{1600, 900000,' "$GPU_DVFS"
+grep -q '{GPU_MAX_CLOCK, 1600}' "$GPU_DVFS"
+grep -q '{GPU_MAX_CLOCK_LIMIT, 1600}' "$GPU_DVFS"
+
 printf '\nCONFIG_KSU=y\n' > /tmp/ksu_config_check
 
 make O=out "${DEFCONFIG}"
