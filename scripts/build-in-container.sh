@@ -14,7 +14,7 @@ export DEFCONFIG=exynos7870-j7y17lte_defconfig
 export KSU_REPO=https://github.com/itsshashanksp/KernelSU.git
 export KSU_BRANCH=non-GKI
 export TC_DIR=/work/toolchain
-export TC_URL=https://releases.linaro.org/components/toolchain/binaries/7.5-2019.12/aarch64-linux-gnu/gcc-linaro-7.5.0-2019.12-x86_64_aarch64-linux-gnu.tar.xz
+export TC_URL=https://huggingface.co/csukuangfj/sherpa-ncnn-toolchains/resolve/main/gcc-linaro-7.5.0-2019.12-x86_64_aarch64-linux-gnu.tar.xz
 export TC_NAME=gcc-linaro-7.5.0-2019.12-x86_64_aarch64-linux-gnu
 export CROSS_COMPILE="${TC_DIR}/${TC_NAME}/bin/aarch64-linux-gnu-"
 
@@ -28,7 +28,9 @@ cd /work
 # Toolchain: Linaro GCC 7.5.0
 mkdir -p "${TC_DIR}"
 if [ ! -x "${CROSS_COMPILE}gcc" ]; then
-  curl -L --retry 5 --connect-timeout 30 -o "${TC_DIR}/gcc.tar.xz" "${TC_URL}"
+  curl -fL --retry 5 --connect-timeout 30 -o "${TC_DIR}/gcc.tar.xz" "${TC_URL}"
+  file "${TC_DIR}/gcc.tar.xz"
+  tar -tJf "${TC_DIR}/gcc.tar.xz" >/dev/null
   tar -xf "${TC_DIR}/gcc.tar.xz" -C "${TC_DIR}"
 fi
 "${CROSS_COMPILE}gcc" --version | head -1
