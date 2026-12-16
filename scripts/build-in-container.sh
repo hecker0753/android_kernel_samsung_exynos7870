@@ -61,6 +61,118 @@ grep -q '^# CONFIG_KSU_LSM_SECURITY_HOOKS is not set' "${DEFCONFIG_PATH}" || \
 mkdir -p include/linux
 cp drivers/kernelsu/include/ksu_hook.h include/linux/ksu_hook.h
 
+# KernelSU 3.x compatibility backports required by drivers/kernelsu/Makefile
+python3 - <<'PY'
+from pathlib import Path
+
+# 1) path_umount() backport from Linux 5.9 / KernelSU PR #1464
+p = Path('fs/namespace.c')
+s = p.read_text()
+if 'int path_umount(' not in s:
+    anchor = '''static inline bool may_mount(void)
+{
+\treturn ns_capable(current->nsproxy->mnt_ns->user_ns, CAP_SYS_ADMIN);
+}
+'''
+    if anchor not in s:
+        raise SystemExit('fs/namespace.c: may_mount anchor not found')
+    addition = anchor + '''
+static int can_umount(const struct path *path, int flags)
+{
+\tstruct mount *mnt = real_mount(path->mnt);
+
+\tif (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+\t\treturn -EINVAL;
+\tif (!may_mount())
+\t\treturn -EPERM;
+\tif (path->dentry != path->mnt->mnt_root)
+\t\treturn -EINVAL;
+\tif (!check_mnt(mnt))
+\t\treturn -EINVAL;
+\tif (mnt->mnt.mnt_flags & MNT_LOCKED)
+\t\treturn -EINVAL;
+\tif (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
+\t\treturn -EPERM;
+\treturn 0;
+}
+
+int path_umount(struct path *path, int flags)
+{
+\tstruct mount *mnt = real_mount(path->mnt);
+\tint ret;
+
+\tret = can_umount(path, flags);
+\tif (!ret)
+\t\tret = do_umount(mnt, flags);
+
+\t/* we mustn't call path_put() as that would clear mnt_expiry_mark */
+\tdput(path->dentry);
+\tmntput_no_expire(mnt);
+\treturn ret;
+}
+EXPORT_SYMBOL(path_umount);
+'''
+    s = s.replace(anchor, addition, 1)
+    p.write_text(s)
+
+# 2) get_cred_rcu() backport
+p = Path('include/linux/cred.h')
+s = p.read_text()
+if 'get_cred_rcu' not in s:
+    anchor = '''static inline const struct cred *get_cred(const struct cred *cred)
+{
+\tstruct cred *nonconst_cred = (struct cred *) cred;
+\tvalidate_creds(cred);
+\treturn get_new_cred(nonconst_cred);
+}
+'''
+    if anchor not in s:
+        raise SystemExit('include/linux/cred.h: get_cred anchor not found')
+    addition = anchor + '''
+static inline const struct cred *get_cred_rcu(const struct cred *cred)
+{
+\tstruct cred *nonconst_cred = (struct cred *) cred;
+
+\tif (!cred)
+\t\treturn NULL;
+\tif (!atomic_inc_not_zero(&nonconst_cred->usage))
+\t\treturn NULL;
+\tvalidate_creds(cred);
+\treturn cred;
+}
+'''
+    s = s.replace(anchor, addition, 1)
+    p.write_text(s)
+
+# 3) strncpy_from_user_nofault() compatibility wrapper
+p = Path('include/linux/uaccess.h')
+s = p.read_text()
+if 'strncpy_from_user_nofault' not in s:
+    pos = s.rfind('#endif')
+    if pos < 0:
+        raise SystemExit('include/linux/uaccess.h: final endif not found')
+    addition = '''
+#ifndef KSU_COMPAT_STRNCPY_FROM_USER_NOFAULT
+#define KSU_COMPAT_STRNCPY_FROM_USER_NOFAULT
+static inline long strncpy_from_user_nofault(char *dst,
+\t\t\t\t\t     const void __user *unsafe_addr,
+\t\t\t\t\t     long count)
+{
+\treturn strncpy_from_user(dst, unsafe_addr, count);
+}
+#endif
+'''
+    s = s[:pos] + addition + s[pos:]
+    p.write_text(s)
+
+# Tell KernelSU the path_umount backport is present and usable on 3.18
+p = Path('drivers/kernelsu/Makefile')
+s = p.read_text()
+if 'KSU_UMOUNT' not in s:
+    s += '\nccflags-y += -DKSU_UMOUNT\n'
+    p.write_text(s)
+PY
+
 # 1) execveat hook. Linux 3.18 has do_execve_common(), not do_execveat_common().
 python3 - <<'PY'
 from pathlib import Path
